@@ -1,12 +1,10 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <module>
-	<name>apimodule</name>
-	<displayName><![CDATA[Prestashop mobile admin API]]></displayName>
-	<version><![CDATA[2.0]]></version>
-	<description><![CDATA[Prestashop mobile admin API]]></description>
-	<author><![CDATA[PintaWebWare]]></author>
-	<tab><![CDATA[administration]]></tab>
-	<is_configurable>0</is_configurable>
-	<need_instance>0</need_instance>
+    <name>apimodule</name>
+    <displayName><![CDATA[Api Module]]></displayName>
+    <version><![CDATA[2.10.1]]></version>
+    <author><![CDATA[pinta webware]]></author>
+    <is_configurable>1</is_configurable>
+    <need_instance>0</need_instance>
 	<limited_countries></limited_countries>
 </module>
