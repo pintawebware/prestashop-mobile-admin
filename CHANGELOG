@@ -1,0 +1,480 @@
+## 2.10.1 08.12.2026
+
+* Security fix: a shop upgraded from 2.4.4 or older by uploading the new archive still had the removed `controller=api` login endpoint on disk (PrestaShop's module upload extracts over the old folder and never deletes files). On PrestaShop 1.6 / 1.7 it answered without a valid password, was not covered by the login attempt limit and, in the 2.0 copy, put a request value into SQL unescaped. `controllers/front/api.php` and the old root `api.php` now ship as stubs that overwrite the old files and answer `error_code: gone`. No other change; the mobile app does not use these files. On servers with `opcache.validate_timestamps=0` restart PHP-FPM / reset opcache after the upload, otherwise the old file stays in memory.
+* Note for shops that ran 2.4.4 or older: API tokens issued by those versions may have been read by others; changing the employee's back-office password revokes all of that employee's tokens.
+
+## 2.10.0 14.10.2026
+
+Release package. Consolidates everything since the last released version (2.4.5); details of each step are in the 2.5.0 - 2.9.0 entries below. No functional change on top of 2.9.0, only the version number.
+
+* New: QR pairing - the module configuration page creates a one-time code and draws a QR for the mobile app, no employee password is typed on the phone; list of connected devices with a per-device revoke
+* New: AI daily summary - yesterday's orders, revenue, top products, low stock, stuck orders, abandoned carts and reviews as a short text, plus one push a day; works from a template without an AI key, the AI provider is optional
+* New: low stock - list of products and combinations at or below a threshold, and a push once per item until it is restocked; off by default
+* New: barcode / SKU scan lookup - find a product or combination (reference, part number, EAN, UPC, ISBN) or an order by a scanned code
+* Security hardening:
+  - removed an endpoint that worked without authentication, and restored the token check in the statistics endpoint
+  - fixed unsafe handling of request values in client, order, product and statistics requests
+  - store isolation in multistore: orders, customers, products, stock, statistics and the summary are limited to the employee's shops
+  - employee permissions are checked per action (view for reading, edit / add for changes)
+  - tokens expire (default 30 days), stop working when the employee is disabled, deleted or changes the password, and can be revoked
+  - login rate limit per account and per IP
+  - upload checks: only real image files up to 20 MB, the type is taken from the content and the file is re-encoded
+  - errors are HTTP 200 + `status:false` + `error_code`
+* Fixed on PrestaShop 8 and 9: stock update and product creation actions, image upload, monthly statistics without the calendar extension
+* Upgrading in place: upload the new archive over the installed module and let PrestaShop run the upgrade; existing tokens keep working. Back up before upgrading.
+
+## 2.9.0 14.10.2026
+
+* New: scan lookup for the mobile app, same contract as the CS-Cart module. `controller=scan` finds products, combinations and orders by a scanned or typed code: reference and part number (`mpn`), `ean13` / `upc` / `isbn` of products and combinations (check digits validated per type, UPC-A = EAN-13 = GTIN-14 and ISBN-10 = ISBN-13 spellings match each other, hyphens ignored), order id and order reference. At most 20 items, exact matches first, then SKU prefixes (3+ characters). Rights: Products view for products, Orders view for orders; only the employee's shops. Errors are HTTP 200 + `status:false` + `error_code` (`bad_code`, `bad_type`, `not_found`, `forbidden`). No settings, no schema change.
+
+## 2.8.0 14.10.2026
+
+* New: low stock list and push, same contract as the CS-Cart and OpenCart modules. `controller=lowstock` lists products and combinations at or below the threshold (paging, sort by quantity, `store_id`; employees see only their shops, back-office view right for Products required); the push event `low_stock` goes out once per item until it is restocked (hook `actionUpdateQuantity`: orders and back-office saves). Settings on the module page: off by default, threshold 3 (independent of the AI-summary threshold). Combinations are items of their own, shared-stock shop groups count once. Errors are HTTP 200 + `status:false` + `error_code`.
+* New: table `apimodule_low_stock` (one claim row per stock row); `upgrade-2.8.0.php` creates it, the default settings and registers the hook.
+* Changed: the calls to the push service now have a 5 s connect / 10 s total timeout, and the low stock pushes are sent when the request ends (at most 20 s in total), so a slow push service cannot hold an order or a product save.
+
+## 2.7.0 14.10.2026
+
+* New: connect the mobile app by QR code, same contract as the OpenCart and CS-Cart modules. The module configuration page creates a one-time pairing code (10 minutes, single use, stored hashed) and draws the QR in the browser (vendored `qrcode.js`); the payload `{"v":1,"u":url,"c":code,"m":version}` carries no token. `controller=auth&action=pair` exchanges code + `device_name` for a per-device token bound to the employee (permissions, shop scope, revocation as for a login token). Errors are HTTP 200 + `status:false` + `error_code` (`pairing_invalid`, `pairing_expired`, `pairing_used`, `too_many_attempts`).
+* New: "Mobile connections" list on the configuration page with a per-device revoke (form CSRF); password-login tokens are not listed and not touched. A code made before the employee changed the password is refused.
+* Hardening: parallel exchanges of one code give exactly one token (conditional UPDATE); 10 `pair` calls per IP per 15 minutes, counted apart from the login limit; refusals and exchanges are logged without the code or token.
+* Changed: the token table holds several tokens per employee (password login keeps exactly one, paired devices up to 10); `upgrade-2.7.0.php` migrates the schema, existing tokens keep working. `last_used` is refreshed at most once a minute (was an hour) so the connections list is meaningful.
+
+## 2.6.0 14.10.2026
+
+* Security: `controller=main` (`delete_device`, `delete_user_devices`) needed no authentication - anyone could make the module delete devices at the push service. Removed; device removal moved to the module's back-office page (employee session + CSRF, site and device taken from the push service, not from the request).
+* Security: SQL injection (reproduced on PS 9.1.3 before the fix, time based) through `client_id` (clients info/orders), `sort` (clients list) and the product `name` search; `fio`, `min_price`, `max_price`, date filters, `order_id`, `product_id`, features and addresses were concatenated unescaped. Everything request-derived is now cast or escaped, sort keys and statistic filters are whitelists.
+* Security: the employee profile was never checked - any valid token could read everything and change order statuses, stock and products. Reads need the back-office "view" right of the matching tab, writes "edit" / "add".
+* Security: tokens now expire (sliding 30 days, setting in the module configuration), are bound to the employee (disabled / deleted employee or changed password revokes), are compared strictly and are replaced at login once stale. Existing tokens keep working.
+* Security: login attempt limit (5 per account, 20 per IP, 15 minutes), `too_many_attempts` + `Retry-After`; login no longer writes employee data into the front cookie.
+* Security: multistore - orders, customers, products, stock, statistics and the daily summary are limited to the employee's shops; an object of another shop answers `not_found`.
+* Security: image upload only takes real uploaded files up to 20 MB whose header says gif / jpeg / png / webp, always re-encoded to jpg under a server-chosen name; the client file name is never used. The removed `api.php` stub is no longer shipped.
+* All errors of the API are HTTP 200 + `status:false` + `error_code` (also unknown actions).
+* Fixed on PS 8/9: `setquantity` and `createproduct` were dispatched but not implemented (fatal), image upload fataled on PS 9 (`Tools::stripslashes`, minor-version check) and on hosts without ext-exif, `statistic filter=month` fataled without ext-calendar, `Tools::link_rewrite`.
+
+## 2.5.0 14.10.2026
+
+* New: AI daily summary for the mobile app (same API contract as the OpenCart module): authenticated `controller=dailysummary` endpoint (orders / revenue / AOV vs the same weekday a week earlier, top 3 products, low stock, stuck orders, abandoned carts, new product reviews when `productcomments` is installed), 4-6 text bullets in uk / ru / en, deep links per item, every error is HTTP 200 with `status:false` + `error_code`.
+* New: optional AI text through any OpenAI-compatible provider (https only, plain http just for localhost). Only aggregates are sent - never customers, e-mails, addresses or IDs. Every number in the AI text is validated against the data; on a provider error, bad format or an invented number the deterministic template text is returned (`text.source` / `text.fallback_reason`). The API key is stored encrypted and is never returned or logged.
+* New: cache table `apimodule_ai_summary` (created on install and by `upgrade/upgrade-2.5.0.php`), refresh throttling (60 s), today's summary rebuilt after 10 minutes.
+* New: `controller=summarycron&cron_token=<secret>` - builds yesterday's summary at the configured time and sends one `daily_summary` push per shop per day through the existing push channel (`force=1`, `push=0` supported). The secret is generated once on install / upgrade.
+* New: "AI daily summary" settings panel on the module configuration page (CSRF-protected): on/off, language, time, low-stock threshold, stuck order states, shops for the push, AI provider / URL / model / key, cron URL.
+* Hardening: an https AI provider must resolve to public addresses (no metadata / intranet hosts), provider responses over 1 MB are aborted; a failed sales query is an error, not a cached zero; summaries of a past day are rebuilt once after the day's late payments are booked; `pushed_at` can no longer be lost to a concurrent rebuild.
+* Sales are the orders whose current state is flagged `paid` or `logable`; revenue is `total_paid_tax_incl` in the default currency.
+
+## 2.4.5 25.08.2026
+
+* Security: removed the unused `api` front controller, which minted and stored a valid API token for any syntactically valid email/password pair even when the employee credentials were rejected (unauthenticated full-privilege access). The shipped login endpoint is `controller=auth&action=login`, which is unaffected.
+* Security: restored the token check in the `statistic` front controller — dashboard sales, order and customer figures were returned to callers without a valid token.
+* Security: the API token lookup is now escaped with `pSQL()` in the `auth`, `statistic`, `orders`, `clients` and `products` controllers. The token was interpolated into the SQL unescaped, so `token=' OR '1'='1` satisfied the token check and returned orders, customers, products and statistics to an unauthenticated caller.
+* Security: API tokens issued by `controller=auth` are now generated with a cryptographically secure source (`random_bytes`) instead of `md5(mt_rand())`.
+
+## 2.4.4 17.07.2026
+
+* Fixed missing orders on PrestaShop 8 by handling array filter payloads safely and reading the current state directly from the order.
+* Fixed malformed and protocol-duplicated product image URLs returned by the API.
+
+## 2.4.2 26.11.2024
+
+* fixed for prestashop 9
+
+## 2.4.2 26.11.2024
+
+* Changing the functionality of sending push notifications for new requests
+* Output created_at in server time zone
+* Adding push limit check using api check.pinta.com.ua
+* Displaying a notification about exceeding the limit of sending push notifications
+
+## 2.4.1 14.11.2024
+
+* Optimizing the deleteDevice method. Create a getFirebaseDeviceInfo method (instead of getUserDevices)
+* Adding functionality for counting the number of sent notifications
+* Changing deleteDevice method
+* Adding translations
+
+## 2.4.0 26.09.2024
+
+* Changes to the functionality of sending push notifications for the Firebase Cloud Messaging API
+* Adding new functionality for displaying and deleting devices
+* Deleting on deprecated features related to user devices
+* Fix for duplicate new order notification error
+* Fixing the notice error when the device list is empty
+* Fixing deleteTables method error
+* Fixing the notice error when getting product images
+
+## 2.3.1 14.08.2023
+
+* replacing qr code image for android devices
+* adding translations for English, Russian, Ukrainian, German, Spanish, French
+
+##  2.3.0 25.04.2023
+
+* add method add Order and get shipping/payment method
+
+##  2.2.0 20.04.2023
+
+* change version
+
+##  2.1.0 20.04.2023
+
+* add version 8.0
+
+
+##  2.1.0 25.03.2023
+
+* fix error
+
+##  2.0.7 26.01.2022
+
+* fixed img view
+
+## 2.0.6 11.10.2020
+
+* change FIREBASE api-key
+
+## 2.0.5 20.12.2020
+
+* added config.xml file.
+
+## 2.0.4
+
+* added qr code for itunes in admin panel.
+
+## 2.0.3
+
+* Updated setting in admin panel.
+
+## 2.0.2
+
+* Added QR-code for Google Play.
+
+## 2.0.1
+
+* Update version
+
+## 1.7.9
+
+* Fixed bug with quantity 0 in combinations.
+
+## 1.7.8
+
+* Fixed bug with double https in image link in order products list.
+
+## 1.7.7
+
+* Fixed bug with language of status in orders and double https in product image link.
+
+## 1.7.6
+
+* Fixed bug with empty price on category page.
+
+## 1.7.5
+
+* Fixed bug when removing options.
+
+## 1.7.4
+
+* Fixed bug with empty element in options array.
+
+## 1.7.3
+
+* Added field description_short into method getProductById.
+
+## 1.7.2
+
+* Changed method getOptions.
+
+## 1.7.1
+
+* Added new method getOptions.
+* Fixed bug with currency in orderProducts.
+* Fixed bug with currency in orderInfo.
+
+## 1.7.0
+
+* Logo and author have been updated.
+
+## 1.6.9
+
+* Fixed bug with image.
+
+## 1.6.8
+
+* Archive has been rebuild.
+* Fixed bug with update product method.
+* FIxed bug with default category.
+
+## 1.6.7
+
+* Added notification for new events and updated apidoc.
+
+## 1.6.6
+
+* Device name and last login has been added.
+
+## 1.6.5
+
+* New field in push has been added.
+
+## 1.6.4
+
+* Changhed status name, product price.
+
+## 1.6.3
+
+*  Changed ordersproduct total price - total_product and shiping_price.
+*  Fixed erorrs ( chancge  getIsset to  empty, and getFormattedName to home_default) validation 100%.
+
+## 1.6.2
+
+* Fixed error to prestashop 1.6 'undefind method ImageType::getFormattedName'.
+
+## 1.6.1
+
+* Fixed errors.
+
+## 1.6.0
+
+*  Has validation prestashop 100%.
+
+## 1.5.9
+
+* Removed preffix for BD.
+
+## 1.5.8
+
+* Removed all config.xml files.
+* Added module key.
+
+## 1.5.7
+
+* Added multivalet.
+
+## 1.5.6
+
+* Changed client info.
+
+## 1.5.5
+
+* ProductUpdate - method updateProductFeatures added.
+
+## 1.5.4
+
+* apidoc: getProductInfo apidoc updated - added "features" on success response description.
+* apidoc: getProductInfo apidoc updated - added "features" on success response description.
+* apidoc: getProductInfo apidoc updated - added "features" on success response description.
+* apidoc: getProductInfo apidoc updated - added "features" on success response description.
+* GetOrderProducts - JSON Response : features added.
+
+## 1.5.3
+
+* getProductById - Added Features to JSON.
+
+## 1.5.2
+
+* Generated new apidoc.
+
+## 1.5.1
+
+* Chnaged products controller.
+
+## 1.5.0
+
+* Added zip archive containing the recent changes concerning product options.
+* Added options to the getOrderProducts method.
+
+## 1.4.9
+
+* Fixed a bug that lead to options of a product not displayed after an update.
+* Added options to getproductbyid and updateproduct methods.
+
+## 1.4.8
+
+* Added api documentation for options to method getproductbyid.
+* Added support for options to method getproductbyid.
+
+## 1.4.7
+
+* Changed array to string to get phone.
+
+## 1.4.6
+
+* Fixed bugs.
+
+## 1.4.5
+
+* Fixed bug set quantity.
+
+## 1.4.4
+
+* Added module for version 1.7.
+* Added readme.
+
+## 1.4.3
+
+* Fixed mainImage method - remove duplicate entry.
+
+## 1.4.2
+
+* Added productinfo description null check.
+
+## 1.4.1
+
+* Changed getCategories output.
+
+## 1.4.0
+
+* Removed configure in setting.
+
+## 1.3.9
+
+* Edited to fit 1.5.
+
+## 1.3.8
+
+* Fixed delete categories execute method.
+
+## 1.3.7
+
+* Changed api version.
+* Fixed cfg.
+* Fixed config, names.
+* Removed apidoc.
+* Changed zip file.
+
+## 1.3.6
+
+* Added product info id cast to string.
+
+## 1.3.5
+
+* Fixed orders list total quanntity and sum.
+* Fixed updateproduct image response.
+* Changed updateproduct: on create first image make main.
+* Fixed getproductbyid main image position.
+* Fixed getproductbyid image response.
+* Fixed getproducts category and empty image.
+* Changed deleteimage reponse on empty image.
+* Changed getproductinfo response without images.
+* Fixed delete main image.
+
+## 1.3.4
+
+* Fixed product description strip tags.
+
+## 1.3.3
+
+* Fixed image upload.
+* Fixed created product categories.
+* Fixed image response in updateproduct.
+* Fixed updateproduct image response, price default 0.
+
+## 1.3.2
+
+* Changed getCategories - add categories by id.
+* Changed updateproduct categories.
+
+## 1.3.1
+
+* Changed updateproduct apidoc.
+* Fixed getcategories method.
+* Fixed product status, category.
+* Fixed products category response.
+* Changed getproductinfo status -> status_name.
+* Fixed products method.
+* Fixed getproductinfo method.
+
+## 1.3.0
+
+* Changed category, image id var name.
+
+## 1.2.9
+
+* Fixed auth error.
+
+## 1.2.8
+
+* Removed createProduct, setQuantity, changed UpdateProduct. Added apidoc.
+
+## 1.2.7
+
+* Added mainImage, deleteImage, createProduct, getCategories methods.
+
+## 1.2.6
+
+* Added getProduct, setQuantity, updateProduct methods.
+
+## 1.2.5
+
+* Changed auth.
+
+## 1.2.4
+
+* Removed apidoc.
+
+## 1.2.3
+
+* Changed statustic.
+
+## 1.2.2
+
+* Fixed bugs.
+
+## 1.2.1
+
+* Added zip.
+* Fixed bugs.
+
+## 1.2.0
+
+* Changed quantity to int.
+* Changed summ.
+* Added zip.
+* Changed summ.
+* Added module for presta admin.
+* Changed sum, changed update status.
+
+## 1.1.9
+
+* Fixed bugs.
+
+## 1.1.8
+
+* Changed phone.
+* Added notifications.
+* Changed bugs.
+
+## 1.1.7
+
+* Added search product by name.
+
+## 1.1.5
+
+* Added order status update and order shiping address update.
+* Added documentation to products methods.
+* Added validation to products controller.
+* Added method 'getProductById'.
+* Added clients list and clients detail.
+
+## 1.1.4
+
+* Added detail orders and added apidoc.
+
+## 1.1.3
+
+* Added detail order.
+* Added orsders list.
+
+## 1.1.2
+
+* Added getproducts.
+* Added statistic.
+* Added login in module.
+
+## 1.1.1
+
+* Added module.
+
+## 1.1.0
+
+* Init commit.
