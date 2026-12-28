@@ -2,7 +2,7 @@
 <module>
     <name>apimodule</name>
     <displayName><![CDATA[Api Module]]></displayName>
-    <version><![CDATA[2.10.1]]></version>
+    <version><![CDATA[2.10.3]]></version>
     <author><![CDATA[pinta webware]]></author>
     <is_configurable>1</is_configurable>
     <need_instance>0</need_instance>
