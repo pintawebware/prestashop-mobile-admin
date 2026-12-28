@@ -16,7 +16,7 @@ class ApimoduleAuth
     const IP_LIMIT = 20;
     const WINDOW = 900; // seconds
     const DEFAULT_TTL_DAYS = 30;
-    const SCHEMA_VERSION = '4';
+    const SCHEMA_VERSION = '5';
     const PAIRING = 'apimodule_pairing';
     const PAIR_TTL = 600; // seconds a pairing code lives
     const PAIR_IP_LIMIT = 10;
@@ -77,6 +77,9 @@ class ApimoduleAuth
         // paired devices carry NULL (any number; MySQL unique keys allow repeated NULLs) and always a device_name.
         $db->execute('UPDATE `' . $t . '` SET `created_at` = NOW(), `last_used` = NOW() WHERE `created_at` IS NULL');
         $db->execute('UPDATE `' . $t . '` SET `login_slot` = 1 WHERE `device_name` IS NULL AND `login_slot` IS NULL');
+        // tokens issued before 2.6.0 are bound to the current password now, not on their first use: otherwise a password change
+        // made after the upgrade would not revoke a leaked token that had not been used yet. SHA2(..., 256) = pwdHash()
+        $db->execute('UPDATE `' . $t . '` t JOIN `' . _DB_PREFIX_ . 'employee` e ON e.`id_employee` = t.`user_id` SET t.`pwd_hash` = SHA2(e.`passwd`, 256) WHERE t.`pwd_hash` IS NULL OR t.`pwd_hash` = \'\'');
         $idx = array();
         foreach ((array)$db->executeS('SHOW INDEX FROM `' . $t . '`') as $i) {
             $idx[$i['Key_name']] = true;
@@ -146,6 +149,9 @@ class ApimoduleAuth
             self::fail('unauthorized', 'You need to be logged!');
         }
         $given = trim($given);
+        if (!preg_match('/^[0-9a-f]{32}$/D', $given)) { // every version issued 32 hex characters; anything else never reaches SQL
+            self::fail('token_invalid', 'Your token is no longer relevant!');
+        }
         $t = _DB_PREFIX_ . self::TABLE;
         $row = Db::getInstance()->getRow('SELECT * FROM `' . $t . '` WHERE `token` = \'' . pSQL($given) . '\'');
         if (!$row || !hash_equals((string)$row['token'], $given)) { // strict compare: DB collation would match 0e0 / case variants

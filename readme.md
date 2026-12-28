@@ -1,6 +1,6 @@
-# Security fix: versions <= 2.4.4 / the old 2.0 build are vulnerable, upgrade to 2.10.1
+# Security fix: versions <= 2.4.4 / the old 2.0 build are vulnerable, upgrade to 2.10.3
 
-Versions up to 2.4.4, including the 2.0 build published here in 2019 (and its GitHub release download), have security vulnerabilities: several API endpoints could be called without a valid login, and request values reached the database unescaped. They are fixed in 2.10.1, which this repository now contains. Every shop running 2.0 should upgrade:
+Versions up to 2.4.4, including the 2.0 build published here in 2019 (and its GitHub release download), have security vulnerabilities: several API endpoints could be called without a valid login, and request values reached the database unescaped. They are fixed since 2.10.1; this repository contains 2.10.3. Every shop running 2.0 should upgrade:
 
 1. Upload `prestashop-mobile-admin-api.zip` from this repository over the installed module (Modules -> Upload a module) and let PrestaShop run the upgrade. Back up first.
 2. Change the back-office password of every employee who used the mobile app. This revokes all API tokens issued by the old version.
@@ -12,7 +12,7 @@ The mobile app keeps working: the same login and endpoints are used. Changes are
 
 # Installation Instructions:
 
-1. Download the module archive [prestashop-mobile-admin-api.zip](prestashop-mobile-admin-api.zip) from this repository (version 2.10.1). Do not install the old 2.0 release.
+1. Download the module archive [prestashop-mobile-admin-api.zip](prestashop-mobile-admin-api.zip) from this repository (version 2.10.3). Do not install the old 2.0 release.
 
 2. Enter admin panel of your site, go to “Modules” -> “Modules and Services” -> “Add module”
 ![2 step](https://raw.githubusercontent.com/pintawebware/prestashop-mobile-admin/master/Images/1.jpg)

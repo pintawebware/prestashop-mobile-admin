@@ -1,3 +1,14 @@
+## 2.10.3 28.12.2026
+
+* Security hardening: the API token is checked against its fixed format before it is used, in the one place every authenticated endpoint goes through; anything else is refused with `error_code: token_invalid`. Tokens issued by any earlier version have this format, so connected devices stay logged in.
+* Security fix: tokens issued before 2.6.0 are bound to the employee's password during the upgrade, so a later password change revokes them even if they were not used in between.
+* Security fix, please upgrade: 2.4.4 and older (including 2.0) are vulnerable. Upgrade first and THEN change the back-office passwords of the employees who used the mobile app; this revokes the tokens issued by the old version.
+
+## 2.10.2 10.12.2026
+
+* The five check.pinta.com.ua URL properties are replaced by one base URL, `https://check.pinta.com.ua` by default. Request paths, query parameters and bodies are unchanged
+* Every check.pinta.com.ua request sends `User-Agent: PintaMobileAdmin/<module version> (prestashop/<PrestaShop version>)`
+
 ## 2.10.1 08.12.2026
 
 * Security fix: a shop upgraded from 2.4.4 or older by uploading the new archive still had the removed `controller=api` login endpoint on disk (PrestaShop's module upload extracts over the old folder and never deletes files). On PrestaShop 1.6 / 1.7 it answered without a valid password, was not covered by the login attempt limit and, in the 2.0 copy, put a request value into SQL unescaped. `controllers/front/api.php` and the old root `api.php` now ship as stubs that overwrite the old files and answer `error_code: gone`. No other change; the mobile app does not use these files. On servers with `opcache.validate_timestamps=0` restart PHP-FPM / reset opcache after the upload, otherwise the old file stays in memory.

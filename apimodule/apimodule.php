@@ -38,18 +38,12 @@ require_once dirname(__FILE__) . '/classes/ApimoduleLowStock.php';
 
 class Apimodule extends Module
 {
-    private $get_site_info_url = 'https://check.pinta.com.ua/api/site';
-    private $device_url = 'https://check.pinta.com.ua/api/device';
-    private $get_access_token_url = 'https://check.pinta.com.ua/api/auth';
-    private $increment_push_count_url = 'https://check.pinta.com.ua/api/site/push';
-    private $get_push_limit_url = 'https://check.pinta.com.ua/api/site/push';
-
     public function __construct()
     {
         $this->name = 'apimodule';
         $this->tab = 'administration';
         $this->module_key = 'b28a66c192e27c3e6fe37a6e9f0ff369';
-        $this->version = '2.10.1';
+        $this->version = '2.10.3';
         $this->author = 'Pinta Webware';
         $this->need_instance = 1;
         $this->bootstrap = true;
@@ -417,6 +411,18 @@ class Apimodule extends Module
         ApimoduleLowStock::onQuantity($this, $params);
     }
 
+    // check.pinta.com.ua (sites, devices, push limit, FCM access token). Override for a stage server with
+    // define('PINTA_CHECK_URL', 'https://...'); in config/defines.inc.php.
+    private function checkUrl($path)
+    {
+        return rtrim(defined('PINTA_CHECK_URL') ? PINTA_CHECK_URL : 'https://check.pinta.com.ua', '/') . $path;
+    }
+
+    private function checkUserAgent()
+    {
+        return 'PintaMobileAdmin/' . $this->version . ' (prestashop/' . _PS_VERSION_ . ')';
+    }
+
     /**
      * Key of the Pinta push service. Set by the shop owner, e.g. in config/defines.inc.php:
      * define('PINTA_MOBILE_API_KEY', '...'); (or the APIMODULE_PINTA_API_KEY configuration value).
@@ -506,11 +512,11 @@ class Apimodule extends Module
             return false;
         }
         $base_url = $this->getBaseUrl();
-        $url = $this->get_site_info_url . '?url=' . $base_url;
+        $url = $this->checkUrl('/api/site') . '?url=' . $base_url;
 
         $headers = [
             'Content-Type: application/json',
-            'Authorization: Bearer ' . $this->getApiAccessKey()
+            'Authorization: Bearer ' . $this->getApiAccessKey(), 'User-Agent: ' . $this->checkUserAgent()
         ];
 
         $ch = curl_init();
@@ -557,11 +563,11 @@ class Apimodule extends Module
         if ($this->getApiAccessKey() === '') {
             return false;
         }
-        $url = $this->device_url . '?deviceId=' . urlencode($device_id) . '&siteId=' . urlencode($site_id);
+        $url = $this->checkUrl('/api/device') . '?deviceId=' . urlencode($device_id) . '&siteId=' . urlencode($site_id);
 
         $headers = [
             'Content-Type: application/json',
-            'Authorization: Bearer ' . $this->getApiAccessKey()
+            'Authorization: Bearer ' . $this->getApiAccessKey(), 'User-Agent: ' . $this->checkUserAgent()
         ];
 
         $ch = curl_init();
@@ -586,11 +592,11 @@ class Apimodule extends Module
         if ($this->getApiAccessKey() === '') {
             return null;
         }
-        $url = $this->get_access_token_url;
+        $url = $this->checkUrl('/api/auth');
 
         $headers = [
             'Content-Type: application/json',
-            'Authorization: Bearer ' . $this->getApiAccessKey()
+            'Authorization: Bearer ' . $this->getApiAccessKey(), 'User-Agent: ' . $this->checkUserAgent()
         ];
 
         $ch = curl_init();
@@ -643,11 +649,11 @@ class Apimodule extends Module
         if ($this->getApiAccessKey() === '') {
             return;
         }
-        $url = $this->increment_push_count_url;
+        $url = $this->checkUrl('/api/site/push');
 
         $headers = [
             'Content-Type: application/json',
-            'Authorization: Bearer ' . $this->getApiAccessKey()
+            'Authorization: Bearer ' . $this->getApiAccessKey(), 'User-Agent: ' . $this->checkUserAgent()
         ];
 
         $ch = curl_init();
@@ -667,11 +673,11 @@ class Apimodule extends Module
         if ($this->getApiAccessKey() === '') {
             return false;
         }
-        $url = $this->get_push_limit_url . '?id=' . $site_id;
+        $url = $this->checkUrl('/api/site/push') . '?id=' . $site_id;
 
         $headers = [
             'Content-Type: application/json',
-            'Authorization: Bearer ' . $this->getApiAccessKey()
+            'Authorization: Bearer ' . $this->getApiAccessKey(), 'User-Agent: ' . $this->checkUserAgent()
         ];
 
         $ch = curl_init();
